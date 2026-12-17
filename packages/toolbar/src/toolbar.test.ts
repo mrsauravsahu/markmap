@@ -197,3 +197,25 @@ describe('search', () => {
     expect(count(bar)).toBe('0');
   });
 });
+
+const find = (init: KeyboardEventInit) =>
+  document.dispatchEvent(new KeyboardEvent('keydown', { key: 'f', cancelable: true, ...init }));
+
+describe('search shortcut', () => {
+  it('Ctrl+F and Cmd+F focus the box, other keys do not', () => {
+    const bar = createToolbar(createMap());
+    document.body.append(bar.element);
+    const input = bar.element.querySelector('input')!;
+    find({ key: 'g', ctrlKey: true });
+    expect(document.activeElement).not.toBe(input);
+    find({ ctrlKey: true });
+    expect(document.activeElement).toBe(input);
+    input.blur();
+    find({ metaKey: true });
+    expect(document.activeElement).toBe(input);
+    bar.destroy();
+    input.blur();
+    find({ ctrlKey: true });
+    expect(document.activeElement).not.toBe(input);
+  });
+});

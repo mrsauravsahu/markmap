@@ -109,9 +109,9 @@ const CSS = `
   box-sizing: border-box;
   width: 120px;
   height: 26px;
-  padding: 0 6px;
+  padding: 0 10px;
   border: 1px solid color-mix(in srgb, var(--mm-text, #333) 20%, transparent);
-  border-radius: 4px;
+  border-radius: 999px;
   background: none;
   color: inherit;
   font: inherit;
@@ -184,7 +184,7 @@ function deepestParent(node: Markmap['tree'], depth = 0): number {
  * A search box. Typing jumps to the first node whose label matches, unfolding what hides
  * it; Enter and Shift+Enter step through the matches, Escape clears the box.
  */
-function createSearch(mm: Markmap, doc: Document): HTMLElement {
+function createSearch(mm: Markmap, doc: Document): { element: HTMLElement; destroy: () => void } {
   const wrap = doc.createElement('span');
   wrap.style.display = 'inline-flex';
   wrap.style.alignItems = 'center';
@@ -251,6 +251,16 @@ function createSearch(mm: Markmap, doc: Document): HTMLElement {
       show();
     }
   });
+  // Ctrl+F or Cmd+F searches the map instead of the browser's page search.
+  const onFind = (event: KeyboardEvent) => {
+    if (!(event.ctrlKey || event.metaKey) || event.altKey || event.key.toLowerCase() !== 'f')
+      return;
+    if (!wrap.isConnected) return;
+    event.preventDefault();
+    input.focus();
+    input.select();
+  };
+  doc.addEventListener('keydown', onFind);
   mm.on('zoom', placeRing);
   // A new tree can drop or rename the matches.
   mm.on('render', () => {
@@ -262,7 +272,13 @@ function createSearch(mm: Markmap, doc: Document): HTMLElement {
     at = Math.min(at, Math.max(0, ids.length - 1));
     count.textContent = ids.length ? `${at + 1}/${ids.length}` : '0';
   });
-  return wrap;
+  return {
+    element: wrap,
+    destroy() {
+      doc.removeEventListener('keydown', onFind);
+      ring.remove();
+    },
+  };
 }
 
 /**
@@ -281,6 +297,7 @@ export function createToolbar(mm: Markmap, options: ToolbarOptions = {}): Toolba
   element.append(style);
 
   const buttons: { el: HTMLButtonElement; item: ToolbarButton }[] = [];
+  const cleanups: (() => void)[] = [];
   let levels: HTMLSelectElement | undefined;
 
   const updateButtons = () => {
@@ -308,7 +325,9 @@ export function createToolbar(mm: Markmap, options: ToolbarOptions = {}): Toolba
 
   for (const entry of options.items ?? defaultToolbarItems) {
     if (entry === 'search') {
-      element.append(createSearch(mm, doc));
+      const search = createSearch(mm, doc);
+      element.append(search.element);
+      cleanups.push(search.destroy);
       continue;
     }
     if (entry === 'fold-level') {
@@ -352,6 +371,7 @@ export function createToolbar(mm: Markmap, options: ToolbarOptions = {}): Toolba
     update,
     destroy() {
       for (const off of stop) off();
+      for (const cleanup of cleanups) cleanup();
       element.remove();
     },
   };
