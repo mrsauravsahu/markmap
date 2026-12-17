@@ -155,3 +155,45 @@ describe('createToolbar', () => {
     expect(button(bar, 'Expand all').disabled).toBe(true);
   });
 });
+const box = (bar: { element: HTMLElement }) => bar.element.querySelector('input')!;
+const type = (input: HTMLInputElement, value: string) => {
+  input.value = value;
+  input.dispatchEvent(new Event('input'));
+};
+const count = (bar: { element: HTMLElement }) =>
+  bar.element.querySelector('.markmap-search-count')!.textContent;
+
+describe('search', () => {
+  it('counts matches and unfolds the ones that are hidden', () => {
+    const mm = createMap();
+    const bar = createToolbar(mm);
+    mm.foldAll();
+    type(box(bar), 'a');
+    expect(count(bar)).toBe('1/3');
+    type(box(bar), 'a2');
+    expect(count(bar)).toBe('1/1');
+    expect(mm.foldedIds.size).toBeLessThan(2);
+  });
+
+  it('steps with Enter, wraps, and clears with Escape', () => {
+    const mm = createMap();
+    const bar = createToolbar(mm);
+    type(box(bar), 'a');
+    const press = (key: string, shiftKey = false) =>
+      box(bar).dispatchEvent(new KeyboardEvent('keydown', { key, shiftKey, cancelable: true }));
+    press('Enter');
+    expect(count(bar)).toBe('2/3');
+    press('Enter', true);
+    press('Enter', true);
+    expect(count(bar)).toBe('3/3');
+    press('Escape');
+    expect(box(bar).value).toBe('');
+    expect(count(bar)).toBe('');
+  });
+
+  it('says 0 when nothing matches', () => {
+    const bar = createToolbar(createMap());
+    type(box(bar), 'zzz');
+    expect(count(bar)).toBe('0');
+  });
+});

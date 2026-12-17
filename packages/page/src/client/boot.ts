@@ -32,6 +32,7 @@ export function boot(options: ViewOptions = {}, parseOptions: ParseOptions = {})
       'fit',
       'expand-all',
       'fold-level',
+      'search',
     ];
   }
   document.body.append(view);

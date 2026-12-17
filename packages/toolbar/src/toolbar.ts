@@ -51,8 +51,11 @@ export const builtinButtons = {
   },
 } satisfies Record<string, ToolbarButton>;
 
-/** A built-in by name, `fold-level` for the level menu, or a button of your own. */
-export type ToolbarItem = keyof typeof builtinButtons | 'fold-level' | ToolbarButton;
+/**
+ * A built-in by name, `fold-level` for the level menu, `search` for the search box, or a
+ * button of your own.
+ */
+export type ToolbarItem = keyof typeof builtinButtons | 'fold-level' | 'search' | ToolbarButton;
 
 export const defaultToolbarItems: readonly ToolbarItem[] = [
   'zoom-in',
@@ -60,6 +63,7 @@ export const defaultToolbarItems: readonly ToolbarItem[] = [
   'fit',
   'expand-all',
   'fold-level',
+  'search',
 ];
 
 export interface ToolbarOptions {
@@ -101,6 +105,18 @@ const CSS = `
 .markmap-toolbar button:hover:enabled, .markmap-toolbar select:hover:enabled {
   background: color-mix(in srgb, var(--mm-text, #333) 12%, transparent);
 }
+.markmap-toolbar input {
+  box-sizing: border-box;
+  width: 120px;
+  height: 26px;
+  padding: 0 6px;
+  border: 1px solid color-mix(in srgb, var(--mm-text, #333) 20%, transparent);
+  border-radius: 4px;
+  background: none;
+  color: inherit;
+  font: inherit;
+}
+.markmap-toolbar .markmap-search-count { min-width: 3ch; padding: 0 4px; font-size: 12px; opacity: 0.7; white-space: nowrap; }
 .markmap-toolbar button:disabled, .markmap-toolbar select:disabled { opacity: 0.35; cursor: default; }
 .markmap-toolbar :focus-visible { outline: 2px solid var(--mm-link, #0097e6); outline-offset: -2px; }
 .markmap-toolbar option { background: Canvas; color: CanvasText; }
@@ -129,10 +145,124 @@ function createImage(doc: Document, src: string) {
   return img;
 }
 
+/** Plain text of a node's label, for matching. */
+function textOf(content: readonly unknown[]): string {
+  let text = '';
+  for (const part of content as {
+    type?: string;
+    value?: string;
+    alt?: string;
+    children?: unknown[];
+  }[]) {
+    if (typeof part.value === 'string') text += part.value;
+    else if (part.type === 'image' || part.type === 'imageReference') text += part.alt ?? '';
+    else if (part.children) text += textOf(part.children);
+  }
+  return text;
+}
+
+/** Ids of the nodes whose label contains `query`, ignoring case, in reading order. */
+function findMatches(root: Markmap['tree'], query: string): string[] {
+  const needle = query.trim().toLowerCase();
+  const ids: string[] = [];
+  if (!root || !needle) return ids;
+  const visit = (node: NonNullable<Markmap['tree']>) => {
+    if (textOf(node.content).toLowerCase().includes(needle)) ids.push(node.id);
+    node.children.forEach(visit);
+  };
+  visit(root);
+  return ids;
+}
+
 /** Depth of the deepest node with children: folding deeper than that does nothing. */
 function deepestParent(node: Markmap['tree'], depth = 0): number {
   if (!node?.children.length) return 0;
   return Math.max(depth, ...node.children.map((child) => deepestParent(child, depth + 1)));
+}
+
+/**
+ * A search box. Typing jumps to the first node whose label matches, unfolding what hides
+ * it; Enter and Shift+Enter step through the matches, Escape clears the box.
+ */
+function createSearch(mm: Markmap, doc: Document): HTMLElement {
+  const wrap = doc.createElement('span');
+  wrap.style.display = 'inline-flex';
+  wrap.style.alignItems = 'center';
+  const input = doc.createElement('input');
+  input.type = 'search';
+  input.placeholder = 'Search';
+  input.title = 'Search the map';
+  input.setAttribute('aria-label', input.title);
+  const count = doc.createElement('span');
+  count.className = 'markmap-search-count';
+  count.setAttribute('aria-live', 'polite');
+  wrap.append(input, count);
+
+  let matches: string[] = [];
+  let at = 0;
+
+  // A ring around the current match, drawn from where the view says the node is.
+  const ring = doc.createElement('div');
+  ring.setAttribute('aria-hidden', 'true');
+  ring.style.cssText =
+    'position:fixed;display:none;pointer-events:none;z-index:1;box-sizing:border-box;' +
+    'border:2px solid var(--mm-link, #0097e6);border-radius:6px;' +
+    'box-shadow:0 0 0 3px color-mix(in srgb, var(--mm-link, #0097e6) 25%, transparent)';
+  const placeRing = () => {
+    const rect = matches.length ? mm.screenRect(matches[at]) : undefined;
+    if (!rect) {
+      ring.style.display = 'none';
+      return;
+    }
+    // The toolbar is not on the page when it is made, so find where it went.
+    if (!ring.isConnected) {
+      const root = wrap.getRootNode() as Document | ShadowRoot;
+      (root instanceof ShadowRoot ? root : doc.body).append(ring);
+    }
+    const pad = 3;
+    ring.style.display = 'block';
+    ring.style.left = `${rect.x - pad}px`;
+    ring.style.top = `${rect.y - pad}px`;
+    ring.style.width = `${rect.width + pad * 2}px`;
+    ring.style.height = `${rect.height + pad * 2}px`;
+  };
+
+  const show = () => {
+    if (!input.value.trim()) count.textContent = '';
+    else count.textContent = matches.length ? `${at + 1}/${matches.length}` : '0';
+    // Keep a readable size: a map fitted to the page is too small to see a match in.
+    if (matches.length) mm.focusNode(matches[at], { scale: Math.max(mm.transform.k, 1) });
+    placeRing();
+  };
+
+  input.addEventListener('input', () => {
+    matches = findMatches(mm.tree, input.value);
+    at = 0;
+    show();
+  });
+  input.addEventListener('keydown', (event) => {
+    if (event.key === 'Escape') {
+      input.value = '';
+      matches = [];
+      show();
+    } else if (event.key === 'Enter' && matches.length) {
+      event.preventDefault();
+      at = (at + (event.shiftKey ? -1 : 1) + matches.length) % matches.length;
+      show();
+    }
+  });
+  mm.on('zoom', placeRing);
+  // A new tree can drop or rename the matches.
+  mm.on('render', () => {
+    placeRing();
+    if (!input.value.trim()) return;
+    const ids = findMatches(mm.tree, input.value);
+    if (ids.length === matches.length && ids.every((id, i) => id === matches[i])) return;
+    matches = ids;
+    at = Math.min(at, Math.max(0, ids.length - 1));
+    count.textContent = ids.length ? `${at + 1}/${ids.length}` : '0';
+  });
+  return wrap;
 }
 
 /**
@@ -177,6 +307,10 @@ export function createToolbar(mm: Markmap, options: ToolbarOptions = {}): Toolba
   };
 
   for (const entry of options.items ?? defaultToolbarItems) {
+    if (entry === 'search') {
+      element.append(createSearch(mm, doc));
+      continue;
+    }
     if (entry === 'fold-level') {
       const select = doc.createElement('select');
       select.title = 'Fold to level';
