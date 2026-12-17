@@ -87,7 +87,7 @@ const CSS = `
   gap: 2px;
   padding: 3px;
   border: 1px solid color-mix(in srgb, var(--mm-text, #333) 20%, transparent);
-  border-radius: 6px;
+  border-radius: 999px;
   background: var(--mm-bg, #fff);
   color: var(--mm-text, #333);
   font: 13px system-ui, sans-serif;
@@ -101,15 +101,16 @@ const CSS = `
   font: inherit;
   cursor: pointer;
 }
-.markmap-toolbar button { min-width: 26px; padding: 0 5px; }
+.markmap-toolbar button { min-width: 26px; padding: 0 5px; border-radius: 999px; }
 .markmap-toolbar button:hover:enabled, .markmap-toolbar select:hover:enabled {
   background: color-mix(in srgb, var(--mm-text, #333) 12%, transparent);
 }
 .markmap-toolbar input {
   box-sizing: border-box;
-  width: 120px;
+  flex: 1 1 120px;
+  min-width: 0;
   height: 26px;
-  padding: 0 10px;
+  padding: 0 12px;
   border: 1px solid color-mix(in srgb, var(--mm-text, #333) 20%, transparent);
   border-radius: 999px;
   background: none;
@@ -117,6 +118,7 @@ const CSS = `
   font: inherit;
 }
 .markmap-toolbar .markmap-search-count { min-width: 3ch; padding: 0 4px; font-size: 12px; opacity: 0.7; white-space: nowrap; }
+.markmap-toolbar .markmap-search-count:empty { display: none; }
 .markmap-toolbar button:disabled, .markmap-toolbar select:disabled { opacity: 0.35; cursor: default; }
 .markmap-toolbar :focus-visible { outline: 2px solid var(--mm-link, #0097e6); outline-offset: -2px; }
 .markmap-toolbar option { background: Canvas; color: CanvasText; }
@@ -188,6 +190,9 @@ function createSearch(mm: Markmap, doc: Document): { element: HTMLElement; destr
   const wrap = doc.createElement('span');
   wrap.style.display = 'inline-flex';
   wrap.style.alignItems = 'center';
+  // Takes what the toolbar has left, so a wide toolbar ends in a long search box.
+  wrap.style.flex = '1 1 auto';
+  wrap.style.minWidth = '0';
   const input = doc.createElement('input');
   input.type = 'search';
   input.placeholder = 'Search';

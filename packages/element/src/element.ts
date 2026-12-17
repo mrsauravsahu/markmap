@@ -12,7 +12,7 @@ const CSS = `
 :host { display: block; position: relative; height: 400px; overflow: hidden; background: var(--mm-bg); }
 :host([hidden]) { display: none; }
 .markmap { display: block; width: 100%; height: 100%; }
-.markmap-toolbar { position: absolute; right: 8px; bottom: 8px; }
+.markmap-toolbar { position: absolute; left: 50%; bottom: 12px; transform: translateX(-50%); width: min(560px, calc(100% - 24px)); box-sizing: border-box; }
 `;
 
 /** Properties that may be set before this class is defined. */
