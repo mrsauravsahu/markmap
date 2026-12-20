@@ -4,6 +4,11 @@ export interface PageData {
   /** Data URLs of inlined images, by the URL in the Markdown. */
   images: Record<string, string>;
   toolbar: boolean;
+  /**
+   * Path from the page to the folder the Markdown came from, with a trailing `/`, for
+   * relative links to Markdown files. Unset when they are the same folder.
+   */
+  base?: string;
 }
 
 export interface PageOptions {

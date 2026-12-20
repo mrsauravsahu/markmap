@@ -329,3 +329,35 @@ markmap:
     expect(out).toContain('--no-toolbar');
   });
 });
+
+describe('markmap links to Markdown files', () => {
+  const md = '# Docs\n\n- [Readme](README.md)\n';
+
+  it('needs no base when the page is beside the input', async () => {
+    await writeFile(inDir('docs.md'), md);
+    await run([inDir('docs.md'), '--no-open']);
+    expect(pageData(await readFile(inDir('docs.html'), 'utf8'))).toEqual({
+      markdown: md,
+      images: {},
+      toolbar: true,
+    });
+  });
+
+  it('points a page in another folder back at the input folder', async () => {
+    await mkdir(inDir('site/pages'), { recursive: true });
+    await writeFile(inDir('docs.md'), md);
+    await run([inDir('docs.md'), '-o', inDir('site/pages/index.html'), '--no-open']);
+    const data = pageData(await readFile(inDir('site/pages/index.html'), 'utf8'));
+    // The Markdown itself is untouched: it stays valid, and the same wherever it is written.
+    expect(data.markdown).toBe(md);
+    expect(data.base).toBe('../../');
+  });
+
+  it('exports the repository README map', async () => {
+    const source = new URL('../../../readme-preview.md', import.meta.url).pathname;
+    await run([source, '-o', inDir('readme-preview.html'), '--no-open']);
+    const data = pageData(await readFile(inDir('readme-preview.html'), 'utf8'));
+    expect(data.markdown).toContain('[README](README.md)');
+    expect(data.base?.endsWith('/')).toBe(true);
+  });
+});

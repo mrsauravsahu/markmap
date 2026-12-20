@@ -1,4 +1,4 @@
-import type { MarkmapNode } from '@markmap/core';
+import type { MarkmapNode, MdastBlock } from '@markmap/core';
 import type { Root } from 'mdast';
 import remarkFrontmatter from 'remark-frontmatter';
 import remarkGfm from 'remark-gfm';
@@ -28,6 +28,12 @@ export function parse(markdown: string, options: ParseOptions = {}): ParseResult
   const frontmatter = readFrontmatter(mdast);
   const title = typeof frontmatter.title === 'string' ? frontmatter.title : undefined;
   return { root: toTree(mdast, { title }), frontmatter, gfm };
+}
+
+/** A whole document as Markdown blocks, as in a preview. Frontmatter is left out. */
+export function parseBlocks(markdown: string, options: ParseOptions = {}): MdastBlock[] {
+  const { mdast } = parseMdast(markdown, options.plugins ?? []);
+  return mdast.children.filter((node) => node.type !== 'yaml') as MdastBlock[];
 }
 
 /**

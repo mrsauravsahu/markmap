@@ -1,7 +1,16 @@
 import { spawn } from 'node:child_process';
 import { mkdir, readFile, stat, writeFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
-import { basename, dirname, extname, join, parse as parsePath, resolve } from 'node:path';
+import {
+  basename,
+  dirname,
+  extname,
+  join,
+  parse as parsePath,
+  relative,
+  resolve,
+  sep,
+} from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 import { type MarkmapNode, toPlainText } from '@markmap/core';
@@ -111,15 +120,28 @@ interface Source {
   file?: string;
 }
 
-async function writeHtml(source: Source, toolbar: boolean, io: Io) {
+/** Where the input's folder is, seen from the page, so its links to Markdown files still work. */
+function pageBase(file: string | undefined, output: string): string | undefined {
+  if (!file || output === '-') return undefined;
+  const path = relative(dirname(resolve(output)), dirname(file));
+  return path ? `${path.split(sep).map(encodeURIComponent).join('/')}/` : undefined;
+}
+
+async function writeHtml(source: Source, toolbar: boolean, io: Io, output: string) {
   const { urls, math } = inspect(source.markdown);
   const { file, markdown } = source;
   const images = file ? await inlineImages(urls, dirname(file), warnWith(io)) : new Map();
   const { root, frontmatter } = parse(markdown);
+  const base = pageBase(file, output);
   const title = typeof frontmatter.title === 'string' ? frontmatter.title : undefined;
   return createPage({
     title: title || toPlainText(root.content) || (file ? basename(file) : 'Markmap'),
-    data: { markdown, images: Object.fromEntries(images), toolbar },
+    data: {
+      markdown,
+      images: Object.fromEntries(images),
+      toolbar,
+      ...(base && { base }),
+    },
     script: await io.client(math),
   });
 }
@@ -262,7 +284,7 @@ export async function main(argv: readonly string[], overrides: Partial<Io> = {})
       return 1;
     }
     const writers = {
-      html: () => writeHtml(source, !values['no-toolbar'], io),
+      html: () => writeHtml(source, !values['no-toolbar'], io, output),
       svg: () => writeSvg(source, io),
       png: () => writePng(source, io),
       opml: () => toOpml(parse(source.markdown, { plugins: [remarkMath] }).root),

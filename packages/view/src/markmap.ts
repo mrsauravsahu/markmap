@@ -138,6 +138,11 @@ const isBackend = (value: Element | ViewBackend): value is ViewBackend =>
 
 export class Markmap {
   readonly backend: ViewBackend;
+  /**
+   * Called when a link is clicked. Return `true` to handle it, which stops the link from
+   * opening. Unset, links open as they always did.
+   */
+  linkHandler?: (href: string, event: MouseEvent) => boolean;
   private scopeClass = uniqueClass();
   private viewOptions: ViewOptions = DEFAULTS;
   /** The d3 zoom behavior, for gestures to connect to the element. */
