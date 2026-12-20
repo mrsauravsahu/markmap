@@ -18,6 +18,8 @@ export function boot(options: ViewOptions = {}, parseOptions: ParseOptions = {})
   };
   view.markdown = data.markdown;
   view.toolbar = data.toolbar;
+  view.preview = true;
+  if (data.base) view.previewBase = data.base;
   if (data.toolbar) {
     // Built into the client, not the data, so the page's data cannot change it.
     view.toolbarItems = [

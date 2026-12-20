@@ -659,6 +659,24 @@ describe('backends', () => {
     expect(open).toHaveBeenCalledWith('https://example.com/docs', '_blank', 'noopener,noreferrer');
   });
 
+  it('lets a link handler take over a link', () => {
+    const open = vi.fn<(url: string, target: string, features: string) => void>();
+    vi.stubGlobal('open', open);
+    const linkMd = '# Root\n\n- [docs](docs/a.md)';
+    const options = { measurer: approximateMeasurer, duration: 0 };
+    for (const target of [createSvg(), fakeBackend().backend]) {
+      const mm = Markmap.create(target, parse(linkMd).root, options);
+      const handler = vi.fn<(href: string, event: MouseEvent) => boolean>(() => true);
+      mm.linkHandler = handler;
+      const [clientX, clientY] = mm.transform.apply(centerOf(mm.result!.primitives, 'link')!);
+      const event = new MouseEvent('click', { bubbles: true, cancelable: true, clientX, clientY });
+      mm.element.dispatchEvent(event);
+      expect(event.defaultPrevented).toBe(true);
+      expect(handler).toHaveBeenCalledWith('docs/a.md', expect.any(MouseEvent));
+    }
+    expect(open).not.toHaveBeenCalled();
+  });
+
   it('hit-tests where nodes are drawn mid-animation', () => {
     vi.useFakeTimers({ toFake: ['requestAnimationFrame', 'cancelAnimationFrame', 'performance'] });
     const tall = '# Root\n\n## A\n\n- a1\n- a2\n- a3\n- a4\n- a5\n- a6\n\n## B\n\n- b1';

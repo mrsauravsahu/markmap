@@ -50,8 +50,11 @@ export const pointerGestures: Gestures = (mm) => {
       if (target.nodeId === mm.openNoteId) mm.closeNotes();
       else void mm.openNotes(target.nodeId);
     } else if (target?.kind === 'link') {
-      // SVG links follow themselves; other backends draw no link elements.
-      if (!mm.backend.nativeLinks) {
+      if (mm.linkHandler?.(target.href, mouse)) {
+        // Handled by the page. Cancels the native navigation of SVG links.
+        event.preventDefault();
+        // SVG links follow themselves; other backends draw no link elements.
+      } else if (!mm.backend.nativeLinks) {
         element.ownerDocument.defaultView?.open(target.href, '_blank', 'noopener,noreferrer');
       }
     } else if (target?.kind === 'toggle') {

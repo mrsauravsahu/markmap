@@ -1,4 +1,5 @@
 // @vitest-environment happy-dom
+import type { Primitive } from '@markmap/core';
 import { approximateMeasurer } from '@markmap/render';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { dedent, type MarkmapViewElement } from './index';
@@ -278,5 +279,118 @@ describe('<markmap-view>', () => {
     const fit = vi.spyOn(el.mm!, 'fit');
     el.shadowRoot!.querySelector<HTMLButtonElement>('[aria-label="Fit to view"]')!.click();
     expect(fit).toHaveBeenCalledOnce();
+  });
+});
+
+/** Click where a link is drawn, as a user would. */
+function clickLink(el: MarkmapViewElement, href: string) {
+  const mm = el.mm!;
+  const find = (list: Primitive[], dx = 0, dy = 0): [number, number] | undefined => {
+    for (const p of list) {
+      if (p.kind === 'link' && p.href === href) {
+        return [dx + p.rect.x + p.rect.width / 2, dy + p.rect.y + p.rect.height / 2];
+      }
+      if (p.kind === 'group') {
+        const found = find(p.children, dx + (p.transform?.[4] ?? 0), dy + (p.transform?.[5] ?? 0));
+        if (found) return found;
+      }
+    }
+    return undefined;
+  };
+  const [clientX, clientY] = mm.transform.apply(find(mm.result!.primitives)!);
+  const event = new MouseEvent('click', { bubbles: true, cancelable: true, clientX, clientY });
+  mm.element.dispatchEvent(event);
+  return event;
+}
+const panel = (el: MarkmapViewElement) =>
+  el.shadowRoot!.querySelector<HTMLElement>('.markmap-preview');
+const settle = async () => {
+  for (let i = 0; i < 10; i++) await tick();
+};
+
+describe('<markmap-view preview>', () => {
+  const md = '# Docs\n\n- [Readme](README.md)\n- [Pkg](package.json)\n- [Web](https://x.y/z)';
+  const pages = { '/README.md': '---\ntitle: t\n---\n# Hello\n\n![i](img/a.png) [next](other.md)' };
+
+  it('shows a linked Markdown file in a panel', async () => {
+    stubFetch(pages);
+    const el = create((e) => {
+      e.markdown = md;
+      e.preview = true;
+    });
+    const opened = vi.fn<(url: string) => void>();
+    el.addEventListener('preview', (e) => opened((e as CustomEvent).detail.url));
+    const event = clickLink(el, 'README.md');
+    expect(event.defaultPrevented).toBe(true);
+    expect(panel(el)!.hasAttribute('data-open')).toBe(true);
+    await expect.poll(() => panel(el)!.querySelector('h1')?.textContent).toBe('Hello');
+    expect(panel(el)!.querySelector('.title')!.textContent).toBe('README.md');
+    // Frontmatter is not content; files resolve against the Markdown file.
+    expect(panel(el)!.textContent).not.toContain('title: t');
+    expect(opened).toHaveBeenCalledOnce();
+
+    // Escape and the close button close it.
+    panel(el)!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    expect(panel(el)!.hasAttribute('data-open')).toBe(false);
+  });
+
+  it('follows links between Markdown files in the panel', async () => {
+    stubFetch({ ...pages, '/other.md': '# Other' });
+    const el = create((e) => {
+      e.markdown = md;
+      e.preview = true;
+    });
+    clickLink(el, 'README.md');
+    await expect.poll(() => panel(el)!.querySelector('a')).toBeTruthy();
+    expect(panel(el)!.querySelector('img')!.getAttribute('src')).toMatch(/\/img\/a\.png$/);
+    panel(el)!.querySelector('a')!.click();
+    await expect.poll(() => panel(el)!.querySelector('h1')?.textContent).toBe('Other');
+  });
+
+  it('says so when the file cannot be loaded', async () => {
+    stubFetch({});
+    const el = create((e) => {
+      e.markdown = md;
+      e.preview = true;
+    });
+    clickLink(el, 'README.md');
+    await expect.poll(() => panel(el)!.textContent).toContain('404');
+  });
+
+  it('does nothing for other local files and leaves other links alone', async () => {
+    stubFetch(pages);
+    const el = create((e) => {
+      e.markdown = md;
+      e.preview = true;
+    });
+    expect(clickLink(el, 'package.json').defaultPrevented).toBe(true);
+    expect(panel(el)!.hasAttribute('data-open')).toBe(false);
+    expect(clickLink(el, 'https://x.y/z').defaultPrevented).toBe(false);
+    await settle();
+  });
+
+  it('leaves links alone without preview', () => {
+    stubFetch(pages);
+    const el = create((e) => {
+      e.markdown = md;
+    });
+    expect(clickLink(el, 'README.md').defaultPrevented).toBe(false);
+    expect(clickLink(el, 'package.json').defaultPrevented).toBe(false);
+    expect(panel(el)).toBeNull();
+  });
+
+  it('resolves links against preview-base', async () => {
+    const urls: string[] = [];
+    vi.stubGlobal('fetch', async (url: URL) => {
+      urls.push(url.pathname);
+      return new Response('# x');
+    });
+    const el = create((e) => {
+      e.markdown = md;
+      e.preview = true;
+      e.previewBase = 'sub/';
+    });
+    clickLink(el, 'README.md');
+    await expect.poll(() => urls).toEqual(['/sub/README.md']);
   });
 });
