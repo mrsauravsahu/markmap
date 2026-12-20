@@ -1,6 +1,7 @@
 import { CanvasBackend } from '@markmap/canvas';
 import { parse, type ParseOptions } from '@markmap/parse';
 import { createToolbar, type Toolbar, type ToolbarItem } from '@markmap/toolbar';
+import { classifyLink, Preview, PREVIEW_CSS } from './preview';
 import { Markmap, resolveViewOptions, SvgDomBackend, type ViewOptions } from '@markmap/view';
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
@@ -12,8 +13,8 @@ const CSS = `
 :host { display: block; position: relative; height: 400px; overflow: hidden; background: var(--mm-bg); }
 :host([hidden]) { display: none; }
 .markmap { display: block; width: 100%; height: 100%; }
-.markmap-toolbar { position: absolute; right: 8px; bottom: 8px; }
-`;
+.markmap-toolbar { position: absolute; left: 50%; bottom: 12px; transform: translateX(-50%); width: min(560px, calc(100% - 24px)); box-sizing: border-box; }
+${PREVIEW_CSS}`;
 
 /** Properties that may be set before this class is defined. */
 const PROPERTIES = [
@@ -27,6 +28,8 @@ const PROPERTIES = [
   'renderer',
   'toolbar',
   'toolbarItems',
+  'preview',
+  'previewBase',
 ] as const;
 
 /** Importing this on a server must not fail, so the class needs a base class there too. */
@@ -60,14 +63,25 @@ const isRecord = (value: unknown): value is Record<string, unknown> =>
  * theme tokens. `.mm` is the `Markmap` while the element is on the page.
  *
  * Fires `render` and `fold`, with the view event's value as `detail`, and `error` when
- * `src` cannot be loaded.
+ * `src` cannot be loaded. With `preview`, links to Markdown files open in a panel, and `preview`
+ * fires as it opens (`detail.url`) and closes (`detail.url` unset).
  */
 export class MarkmapViewElement extends Base {
-  static observedAttributes = ['src', 'theme', 'layout', 'color-scheme', 'renderer', 'toolbar'];
+  static observedAttributes = [
+    'src',
+    'theme',
+    'layout',
+    'color-scheme',
+    'renderer',
+    'toolbar',
+    'preview',
+    'preview-base',
+  ];
 
   private map?: Markmap;
   private controls?: Toolbar;
   private controlItems?: readonly ToolbarItem[];
+  private panel?: Preview;
   private sheet: HTMLStyleElement;
   private content: string | null = null;
   private viewOptions: ViewOptions = {};
@@ -191,6 +205,27 @@ export class MarkmapViewElement extends Base {
     this.updateToolbar();
   }
 
+  /**
+   * Whether links to Markdown files open in a preview panel, and links to other local files
+   * do nothing. Links with a scheme (`https:`, `mailto:`) and `#` anchors work as usual.
+   */
+  get preview(): boolean {
+    return this.hasAttribute('preview');
+  }
+
+  set preview(value: boolean) {
+    this.toggleAttribute('preview', value);
+  }
+
+  /** Where relative links are resolved from, relative to the page. Defaults to the page. */
+  get previewBase(): string | null {
+    return this.getAttribute('preview-base');
+  }
+
+  set previewBase(value: string | null) {
+    this.reflect('preview-base', value);
+  }
+
   private reflect(name: string, value: string | null) {
     if (value == null) this.removeAttribute(name);
     else this.setAttribute(name, value);
@@ -213,6 +248,8 @@ export class MarkmapViewElement extends Base {
       this.request?.abort();
       this.controls?.destroy();
       this.controls = undefined;
+      this.panel?.destroy();
+      this.panel = undefined;
       this.map?.destroy();
       this.map = undefined;
     });
@@ -222,6 +259,8 @@ export class MarkmapViewElement extends Base {
     if (before === value || !this.map) return;
     if (name === 'toolbar') {
       this.updateToolbar();
+    } else if (name === 'preview') {
+      this.syncPreview();
     } else if (name === 'renderer') {
       const folded = [...this.map.foldedIds];
       this.createMap();
@@ -270,7 +309,33 @@ export class MarkmapViewElement extends Base {
     map.on('fold', (detail) => this.fire('fold', detail));
     this.map = map;
     this.needsFit = true;
+    this.syncPreview();
     this.updateToolbar();
+  }
+
+  /** Connect the preview to the current map, or take it away. */
+  private syncPreview() {
+    const { map } = this;
+    if (!map) return;
+    if (!this.preview) {
+      this.panel?.destroy();
+      this.panel = undefined;
+      this.removeAttribute('data-preview-open');
+      map.linkHandler = undefined;
+      return;
+    }
+    // A new map replaces the shadow tree's children, so the panel is put back.
+    this.panel ??= new Preview(this, (url) => this.fire('preview', { url: url?.href }));
+    this.shadowRoot!.append(this.panel.element);
+    map.linkHandler = (href) => {
+      const kind = classifyLink(href);
+      if (kind === 'other') return false;
+      if (kind === 'markdown') {
+        const base = new URL(this.previewBase ?? '', this.baseURI);
+        void this.panel!.open(new URL(href, base));
+      }
+      return true;
+    };
   }
 
   private fire(type: string, detail: unknown) {

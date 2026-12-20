@@ -44,14 +44,16 @@ The element is 400px high by default. Set `height` in CSS to change it.
 
 These update the map live, and win over the document's frontmatter.
 
-| Attribute      | Description                         |
-| -------------- | ----------------------------------- |
-| `src`          | URL of a Markdown file              |
-| `theme`        | `classic`, `cards` or `minimal`     |
-| `layout`       | `tree`, `two-sided` or `org-chart`  |
-| `color-scheme` | `light`, `dark` or `auto`           |
-| `renderer`     | `svg` (default) or `canvas`         |
-| `toolbar`      | Show the [toolbar](view.md#toolbar) |
+| Attribute      | Description                                                     |
+| -------------- | --------------------------------------------------------------- |
+| `src`          | URL of a Markdown file                                          |
+| `theme`        | `classic`, `cards` or `minimal`                                 |
+| `layout`       | `tree`, `two-sided` or `org-chart`                              |
+| `color-scheme` | `light`, `dark` or `auto`                                       |
+| `renderer`     | `svg` (default) or `canvas`                                     |
+| `toolbar`      | Show the [toolbar](view.md#toolbar)                             |
+| `preview`      | Open links to Markdown files in a [preview](#markdown-previews) |
+| `preview-base` | Where those links start from, relative to the page              |
 
 ## Properties
 
@@ -66,13 +68,24 @@ These update the map live, and win over the document's frontmatter.
 
 ## Events
 
-`render` and `fold` carry the view event's value as `detail`. `error` fires when `src` cannot be loaded. `gfmfallback` fires after an update when the browser could not run GFM, so tables, task lists, strikethrough and bare links show as plain text.
+`preview` fires when the preview opens (`detail.url`) and closes. `render` and `fold` carry the view event's value as `detail`. `error` fires when `src` cannot be loaded. `gfmfallback` fires after an update when the browser could not run GFM, so tables, task lists, strikethrough and bare links show as plain text.
 
 ```js
 view.addEventListener('fold', (event) => {
   console.log([...event.detail]);
 });
 ```
+
+## Markdown previews
+
+A node can open another Markdown file. Write a plain link, such as `- [Readme](README.md)`, and add `preview`. Clicking the node shows the file beside the map on wide screens and over it on narrow ones. Close it with the button or Escape.
+
+- Only relative links ending in `.md` or `.markdown` open. Links in the previewed file work the same way.
+- Other relative links, such as `report.pdf`, do nothing. Links with a scheme (`https:`, `mailto:`) and `#` anchors work as before.
+- The file is fetched from the page's origin, so serve the folder, for example with `npx http-server`. Opening the page from disk shows a message instead.
+- Without `preview`, links behave as they always did.
+
+`markmap file.md -o other/dir/map.html` keeps links working from the new folder. Set `--mm-preview-width` (default `50%`) to change the panel's width.
 
 ## Styling
 
